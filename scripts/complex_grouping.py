@@ -6,20 +6,36 @@ from datetime import datetime, timedelta
 from pathlib import Path
 from google import genai
 import os
+import re
 
 def load_stage1_jsonl(file_path):
     """Load stage 1 JSONL file assuming valid newline-delimited JSON objects."""
-    raw = Path(file_path).read_text()
-    if len(raw) == 0:
-        return ""
+    path = Path(file_path)
+    if not path.exists():
+        return []
+    raw = path.read_text()
+    if not raw.strip():
+        return []
     # Try to split between closing and opening braces only when they are flush together (e.g. }{)
     fixed_raw = raw.replace('}{', '}\n{')
     fixed = []
     buffer = ""
     brace_count = 0
+    in_string = False
+    escape = False
     for char in fixed_raw:
         buffer += char
-        if char == '{':
+        if in_string:
+            if escape:
+                escape = False
+            elif char == '\\':
+                escape = True
+            elif char == '"':
+                in_string = False
+            continue
+        if char == '"':
+            in_string = True
+        elif char == '{':
             brace_count += 1
         elif char == '}':
             brace_count -= 1
@@ -59,7 +75,7 @@ def write_stage2_json(grouped_data, output_path):
 def llm_group_entries(entries):
     """Send a sequence of Stage 1 entries to an LLM to group based on intent."""
     
-    client = genai.Client(api_key="")
+    client = genai.Client(api_key=os.environ.get("GEMINI_API_KEY"))
     
     """prompt = (
         "Below is a list of user activity logs including timestamps, summaries, and mental contexts. "
@@ -85,11 +101,14 @@ Start the output with '[' and end with ']'. Do not return anything before or aft
         model="gemini-2.5-flash-preview-04-17", contents=prompt
     )
     print(response.text)
+    cleaned = re.sub(r"^```(?:json)?\s*", "", response.text.strip(), flags=re.IGNORECASE)
+    cleaned = re.sub(r"\s*```$", "", cleaned.strip())
+    grouped_output = None
     try:
-        grouped_output = json.loads(response.text.strip().strip("```json").strip("```"))
+        grouped_output = json.loads(cleaned)
     except Exception as e:
         with open("debug.json", 'w') as f:
-            f.write(response.text.strip().strip("```json").strip("```"))
+            f.write(cleaned)
     return grouped_output
 
 
@@ -97,11 +116,14 @@ def group(input_path, output_path):
     
 
     stage1_data = load_stage1_jsonl(input_path)
-    if stage1_data == "":
+    if not stage1_data:
         print("No activities to group atm!")
         return
     #rule_based_groups = group_stage1_data(stage1_data)
     smart_groups = llm_group_entries(stage1_data)
+    if not smart_groups:
+        print("⚠️ Skipping Stage 2 write: failed to parse grouped output.")
+        return
     write_stage2_json(smart_groups, output_path)
     print(f"✅ Grouped {len(stage1_data)} entries into {len(smart_groups)} blocks → saved to {output_path}")
 
