@@ -2,17 +2,22 @@ import json
 import google.generativeai as genai
 from pathlib import Path
 import datetime
+import os
+import re
 def update_metrics(input_path, output_path):
     # 1. Set up Gemini API
-    genai.configure(api_key="")
+    genai.configure(api_key=os.environ.get("GEMINI_API_KEY", ""))
 
     #model = genai.GenerativeModel("gemini-2.0-flash")
     model = genai.GenerativeModel("gemini-2.5-flash-preview-04-17")
 
     # 2. Read the JS/JSON file
+    if not Path(input_path).exists():
+        print("No grouped data exists to use to determine metrics atm.")
+        return
     with open(input_path, "r") as f:
         js_data = f.read()
-    if len(js_data)==0: # empty file, dont update metrics
+    if not js_data.strip(): # empty file, dont update metrics
         print("No grouped data exists to use to determine metrics atm.")
         return
     # 3. Prepare prompt
@@ -48,9 +53,8 @@ def update_metrics(input_path, output_path):
     # 5. Try parsing output JSON
     try:
         # Clean and validate the response text
-        response_text = response.text.strip()
-        # Remove any markdown code block markers if present
-        response_text = response_text.replace('```json', '').replace('```', '')
+        response_text = re.sub(r"^```(?:json)?\s*", "", response.text.strip(), flags=re.IGNORECASE)
+        response_text = re.sub(r"\s*```$", "", response_text.strip())
         stage3_summary = json.loads(response_text)
         #print(json.dumps(stage3_summary, indent=2))
         print("Refreshed metric data at" + datetime.datetime.now().strftime(format="%m/%d/%Y, %H:%M:%S"))

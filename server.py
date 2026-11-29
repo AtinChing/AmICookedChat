@@ -1,4 +1,5 @@
 from fastapi import FastAPI, BackgroundTasks
+from fastapi.responses import JSONResponse
 from pydantic import BaseModel
 import json
 import os
@@ -26,7 +27,7 @@ async def log_tab_data(data : Data, background_tasks: BackgroundTasks):
     try:
         if os.path.exists(LOG_FILE):
             with open(LOG_FILE, "r") as f:
-                lines = f.readlines()
+                lines = [line for line in f if line.strip()]
         else:
             lines = []
         if data.tab_title == "Am I Cooked.chat | Mental Clarity Tool":
@@ -56,7 +57,7 @@ async def log_tab_data(data : Data, background_tasks: BackgroundTasks):
 
     except Exception as e:
         print("❌ ERROR writing log:", str(e))
-        return {"status": "error", "message": str(e)}, 500
+        return JSONResponse({"status": "error", "message": str(e)}, status_code=500)
     return {"status": "ok"}
 
 
@@ -80,7 +81,10 @@ async def start_background_jobs():
 
 async def schedule_stage1_to_2(): # grouping
     while True:
-        group_data()
+        try:
+            group_data()
+        except Exception as e:
+            print(f"❌ Stage 1→2 task error: {e}")
         await asyncio.sleep(60)  # every 1 min
 
 async def schedule_stage2_to_3(): # metric calculation
